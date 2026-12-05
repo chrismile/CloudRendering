@@ -11,8 +11,12 @@ env:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        vkimpl: [ swiftshader, lavapipe ]
     runs-on: ubuntu-latest
-    name: "${{ github.workflow }}"
+    name: "${{ github.workflow }} (${{ matrix.vkimpl }})"
 
     env:
       sgl_REPO_DIR: ${{ github.workspace }}/sgl-repo
@@ -109,13 +113,14 @@ jobs:
 
       - name: Cache SwiftShader binaries
         id: cache-swiftshader
+        if: matrix.vkimpl == 'swiftshader'
         uses: actions/cache@v4
         with:
           path: ${{env.swiftshader_DIR}}
           key: ${{runner.os}}-swiftshader-${{env.BUILD_TYPE}}-${{env.swiftshader_COMMIT_ID}}
 
       - name: Build (SwiftShader)
-        if: steps.cache-swiftshader.outputs.cache-hit != 'true'
+        if: matrix.vkimpl == 'swiftshader' && steps.cache-swiftshader.outputs.cache-hit != 'true'
         run: |
           git clone https://github.com/chrismile/swiftshader.git ${{env.swiftshader_DIR}}
           git -C ${{env.swiftshader_DIR}} checkout ${{env.swiftshader_COMMIT_ID}}
@@ -127,8 +132,13 @@ jobs:
         id: tests
         run: |
           echo "USER=$USER" >> $GITHUB_ENV
-          #export LD_LIBRARY_PATH="${{env.swiftshader_DIR}}/build/Linux"
-          export VK_ICD_FILENAMES="${{env.swiftshader_DIR}}/build/Linux/vk_swiftshader_icd.json"
+          sudo apt update
+          if [ "${{matrix.vkimpl}}" == "swiftshader" ]; then
+            #export LD_LIBRARY_PATH="${{env.swiftshader_DIR}}/build/Linux"
+            export VK_ICD_FILENAMES="${{env.swiftshader_DIR}}/build/Linux/vk_swiftshader_icd.json"
+          else
+            sudo apt install -y mesa-vulkan-drivers libvulkan1 vulkan-tools
+          fi
           if [ "${{env.PKG_CONFIG_PATH}}" != "" ]; then
             VK_LAYER_PATH=""
             source "VulkanSDK/$(ls VulkanSDK)/setup-env.sh"
@@ -136,6 +146,9 @@ jobs:
           mkdir -p ${{github.workspace}}/Data/CloudDataSets/env_maps
           wget -O ${{github.workspace}}/Data/CloudDataSets/env_maps/small_empty_room_1_1k.exr https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/1k/small_empty_room_1_1k.exr
           ${{github.workspace}}/build/CloudRendering_test
+          #sudo apt install -y glibc-tools valgrind
+          #LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libSegFault.so ${{github.workspace}}/build/CloudRendering_test
+          #valgrind --tool=memcheck ${{github.workspace}}/build/CloudRendering_test --gtest_filter=VolumetricPathTracingTest.DeltaTrackingGridTypesGrid1Test
 
       - name: Archive logs and failure case images
         if: always() && steps.tests.outcome == 'failure'
