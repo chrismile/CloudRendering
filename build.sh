@@ -36,7 +36,7 @@ pushd $scriptpath > /dev/null
 if [[ "$(uname -s)" =~ ^MSYS_NT.* ]] || [[ "$(uname -s)" =~ ^MINGW.* ]]; then
     use_msys=true
     if [[ -z "${MINGW_PACKAGE_PREFIX+x}" ]]; then
-        pkg_prefix="mingw-w64-x86_64"
+        pkg_prefix="mingw-w64-ucrt-x86_64"
     else
         pkg_prefix="$MINGW_PACKAGE_PREFIX"
     fi
@@ -474,14 +474,15 @@ elif command -v apt &> /dev/null && ! $use_conda; then
                 || ! is_installed_apt "automake" || ! is_installed_apt "autoconf-archive" \
                 || ! is_installed_apt "libxinerama-dev" || ! is_installed_apt "libxcursor-dev" \
                 || ! is_installed_apt "xorg-dev" || ! is_installed_apt "pkg-config" \
-                || ! is_installed_apt "wayland-protocols" || ! is_installed_apt "extra-cmake-modules"; then
+                || ! is_installed_apt "wayland-protocols" || ! is_installed_apt "extra-cmake-modules" \
+                || ! is_installed_apt "libxtst-dev" || ! is_installed_apt "libudev-dev"; then
             echo "------------------------"
             echo "installing dependencies "
             echo "------------------------"
             sudo apt install -y libgl-dev libxmu-dev libxi-dev libx11-dev libxft-dev libxext-dev libxrandr-dev \
             libwayland-dev libxkbcommon-dev libxxf86vm-dev libegl1-mesa-dev libglu1-mesa-dev mesa-common-dev \
             libibus-1.0-dev autoconf automake autoconf-archive libxinerama-dev libxcursor-dev xorg-dev pkg-config \
-            wayland-protocols extra-cmake-modules
+            wayland-protocols extra-cmake-modules libxtst-dev libudev-dev
         fi
     else
         if ! is_installed_apt "libboost-filesystem-dev" || ! is_installed_apt "libicu-dev" \
@@ -536,12 +537,14 @@ elif command -v pacman &> /dev/null && ! $use_conda; then
                 || ! is_installed_pacman "autoconf-archive" || ! is_installed_pacman "libxinerama" \
                 || ! is_installed_pacman "libxcursor" || ! is_installed_pacman "pkgconf" \
                 || ! is_installed_pacman "libxkbcommon" || ! is_installed_pacman "wayland-protocols" \
-                || ! is_installed_pacman "wayland" || ! is_installed_pacman "extra-cmake-modules"; then
+                || ! is_installed_pacman "wayland" || ! is_installed_pacman "extra-cmake-modules" \
+                || ! is_installed_pacman "libxtst"; then
             echo "------------------------"
             echo "installing dependencies "
             echo "------------------------"
             sudo pacman --noconfirm --needed -S libgl glu vulkan-devel shaderc openssl autoconf automake \
-            autoconf-archive libxinerama libxcursor pkgconf libxkbcommon wayland-protocols wayland extra-cmake-modules
+            autoconf-archive libxinerama libxcursor pkgconf libxkbcommon wayland-protocols wayland extra-cmake-modules \
+            libxtst
         fi
     else
         if ! is_installed_pacman "boost" || ! is_installed_pacman "boost-libs" || ! is_installed_pacman "icu" \
@@ -591,14 +594,14 @@ elif command -v yum &> /dev/null && ! $use_conda; then
                 || ! is_installed_rpm "libXrandr-devel" || ! is_installed_rpm "libXcursor-devel" \
                 || ! is_installed_rpm "libXi-devel" || ! is_installed_rpm "wayland-devel" \
                 || ! is_installed_rpm "libxkbcommon-devel" || ! is_installed_rpm "wayland-protocols-devel" \
-                || ! is_installed_rpm "extra-cmake-modules"; then
+                || ! is_installed_rpm "extra-cmake-modules" || ! is_installed_rpm "libXtst-devel"; then
             echo "------------------------"
             echo "installing dependencies "
             echo "------------------------"
             sudo yum install -y perl libstdc++-devel libstdc++-static autoconf automake autoconf-archive \
             mesa-libGLU-devel glew-devel libXext-devel vulkan-headers vulkan-loader-devel vulkan-tools \
             vulkan-validation-layers libshaderc-devel libXinerama-devel libXrandr-devel libXcursor-devel libXi-devel \
-            wayland-devel libxkbcommon-devel wayland-protocols-devel extra-cmake-modules
+            wayland-devel libxkbcommon-devel wayland-protocols-devel extra-cmake-modules libXtst-devel
         fi
     else
         if ! is_installed_rpm "boost-devel" || ! is_installed_rpm "libicu-devel" || ! is_installed_rpm "glm-devel" \
