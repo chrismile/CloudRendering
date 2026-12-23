@@ -252,7 +252,11 @@ template<typename Func>
 void GridBuilder<ValueT, BuildT, StatsT>::
 operator()(const Func& func, const CoordBBox& voxelBBox, ValueT delta)
 {
+#if __cplusplus >= 202002L
+    static_assert(is_same<ValueT, typename std::invoke_result_t<Func, const Coord&>>::value, "GridBuilder: mismatched ValueType");
+#else
     static_assert(is_same<ValueT, typename std::result_of<Func(const Coord&)>::type>::value, "GridBuilder: mismatched ValueType");
+#endif
     mDelta = delta; // delta = voxel size for level sets, else 0
 
     using LeafT = BuildLeaf;
