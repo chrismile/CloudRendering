@@ -1,7 +1,7 @@
-cmake_minimum_required (VERSION 3.7)
-cmake_policy(VERSION 3.7...3.20)
+cmake_minimum_required (VERSION 3.7...4.0)
+cmake_policy(VERSION 3.7...4.0)
 project(kpn_module)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 
 file(GLOB_RECURSE SOURCES src/*.cpp src/*.c src/*.h src/*.hpp)
 file(GLOB_RECURSE CUDA_SOURCES src/*.cu src/*.cuh)
@@ -36,8 +36,15 @@ endif()
 if(CUDAToolkit_FOUND)
     # https://en.wikipedia.org/wiki/CUDA
     # https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#compute-capability
-    if (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "11.1")
-        set_property(TARGET kpn_module PROPERTY CUDA_ARCHITECTURES 61 75 86)
+    if (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "13.0")
+        # CUDA 13.0 dropped sm_61 support.
+        # Turing consumer GPUs (RTX 20 series): 75
+        # Ampere consumer GPUs (RTX 30 series): 86
+        # Ada Lovelace consumer GPUs (RTX 40 series): 89
+        # Blackwell consumer GPUs (RTX 50 series): 120
+        set_property(TARGET vpt PROPERTY CUDA_ARCHITECTURES 75 86 89 120)
+    elseif (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "11.1")
+        set_property(TARGET vpt PROPERTY CUDA_ARCHITECTURES 61 75 86)
     elseif (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "10.0")
         set_property(TARGET kpn_module PROPERTY CUDA_ARCHITECTURES 61 75)
     else()

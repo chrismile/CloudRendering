@@ -4,7 +4,7 @@ project(CloudRendering)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/CMake)
 #MESSAGE(STATUS "CMAKE_MODULE_PATH: " ${CMAKE_MODULE_PATH})
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 
 file(GLOB_RECURSE SOURCES src/*.cpp src/*.c src/*.hpp src/*.h Data/Shaders/*.glsl)
 file(GLOB_RECURSE PYTORCH_MODULE_SOURCES src/PyTorch/*.cpp src/PyTorch/*.c src/PyTorch/*.hpp src/PyTorch/*.h)
@@ -338,7 +338,14 @@ if (${BUILD_PYTORCH_MODULE} AND Torch_FOUND)
     if(CUDAToolkit_FOUND)
         # https://en.wikipedia.org/wiki/CUDA
         # https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#compute-capability
-        if (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "11.1")
+        if (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "13.0")
+            # CUDA 13.0 dropped sm_61 support.
+            # Turing consumer GPUs (RTX 20 series): 75
+            # Ampere consumer GPUs (RTX 30 series): 86
+            # Ada Lovelace consumer GPUs (RTX 40 series): 89
+            # Blackwell consumer GPUs (RTX 50 series): 120
+            set_property(TARGET vpt PROPERTY CUDA_ARCHITECTURES 75 86 89 120)
+        elseif (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "11.1")
             set_property(TARGET vpt PROPERTY CUDA_ARCHITECTURES 61 75 86)
         elseif (${CUDAToolkit_VERSION} VERSION_GREATER_EQUAL "10.0")
             set_property(TARGET vpt PROPERTY CUDA_ARCHITECTURES 61 75)
