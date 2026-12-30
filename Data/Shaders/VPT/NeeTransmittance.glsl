@@ -170,9 +170,8 @@ float calculateTransmittance(vec3 x, vec3 w) {
             if (isSuperVoxelEmpty) {
                 x += w * d_max;
             } else {
-                float t = 0.0;
                 while (true) {
-                    t -= log(max(0.0000000001, 1 - random())) / majorant;
+                    float t = -log(max(0.0000000001, 1 - random())) / majorant;
 
                     if (t >= d_max) {
                         x = x + d_max * w;
@@ -226,6 +225,7 @@ float calculateTransmittance(vec3 x, vec3 w) {
 #endif
 
                     x = xNew;
+                    d_max -= t;
 
                     float sigma_a = PA * density;
                     float sigma_s = PS * density;

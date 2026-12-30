@@ -72,7 +72,7 @@ vec3 nextEventTrackingSpectral(vec3 x, vec3 w, inout ScatterEvent firstEvent, bo
             vec3 xNew = x + w * t;
 
 #ifdef USE_TRANSFER_FUNCTION
-            vec4 densityEmission = sampleCloudDensityEmission(x);
+            vec4 densityEmission = sampleCloudDensityEmission(xNew);
             float density = densityEmission.a;
 #ifdef USE_TRANSFER_FUNCTION_SCATTERING_ALBEDO
             vec3 scatteringAlbedo = mix(parameters.scatteringAlbedo, densityEmission.rgb, parameters.tfScatteringAlbedoStrength);
@@ -133,9 +133,9 @@ vec3 nextEventTrackingSpectral(vec3 x, vec3 w, inout ScatterEvent firstEvent, bo
 #else
 #ifdef USE_TRANSFER_FUNCTION
 #ifdef USE_ISOSURFACES
-                return weights * densityEmission.rgb * parameters.emissionStrength;
+                return color + weights * densityEmission.rgb * parameters.emissionStrength;
 #else
-                return densityEmission.rgb * parameters.emissionStrength;
+                return color + densityEmission.rgb * parameters.emissionStrength;
 #endif
 #endif
                 return color; // weights * sigma_a / (majorant * Pa) * L_e; // 0 - No emission

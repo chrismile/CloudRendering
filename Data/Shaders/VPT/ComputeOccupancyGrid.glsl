@@ -105,7 +105,7 @@ void main() {
     );
 
     const uint blockSizeLinearized = blockSize * blockSize * blockSize;
-    bool isOccupied = true;
+    bool isOccupied = false;
     for (uint blockLocalIdx = localThreadIdx; blockLocalIdx < blockSizeLinearized && !isOccupied; blockLocalIdx += SUBGROUP_SIZE) {
         uvec3 gridImageLocalOffset = uvec3(
                 blockLocalIdx % blockSize,

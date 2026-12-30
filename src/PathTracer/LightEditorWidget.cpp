@@ -300,7 +300,7 @@ void LightEditorWidget::setLightProperty(uint32_t lightIdx, const std::string& k
     } else if (key == "intensity") {
         light.intensity = sgl::fromString<float>(value);
     } else if (key == "use_distance") {
-        light.intensity = sgl::fromString<bool>(value);
+        light.useDistance = static_cast<uint32_t>(sgl::fromString<bool>(value));
     } else if (key == "position" || key == "direction") {
         light.position = stringToVec3(value);
     } else if (key == "space") {
