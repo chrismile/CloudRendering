@@ -702,14 +702,15 @@ void MainApp::renderGuiMenuBar() {
                         while (idx < dataSetInformationParent->children.size()) {
                             DataSetInformationPtr dataSetInformationChild =
                                     dataSetInformationParent->children.at(idx);
+                            std::string labelId = dataSetInformationChild->name + "##" + std::to_string(idx);
                             if (dataSetInformationChild->type == DATA_SET_TYPE_NODE) {
-                                if (ImGui::BeginMenu(dataSetInformationChild->name.c_str())) {
-                                    dataSetInformationStack.push(std::make_pair(dataSetInformationRoot, idx + 1));
-                                    dataSetInformationStack.push(std::make_pair(dataSetInformationChild, 0));
+                                if (ImGui::BeginMenu(labelId.c_str())) {
+                                    dataSetInformationStack.emplace(dataSetInformationRoot, idx + 1);
+                                    dataSetInformationStack.emplace(dataSetInformationChild, 0);
                                     break;
                                 }
                             } else {
-                                if (ImGui::MenuItem(dataSetInformationChild->name.c_str())) {
+                                if (ImGui::MenuItem(labelId.c_str())) {
                                     selectedDataSetIndex = int(dataSetInformationChild->sequentialIndex);
                                     loadCloudDataSet(getSelectedDataSetFilename(), getSelectedDataSetEmissionFilename());
                                 }
