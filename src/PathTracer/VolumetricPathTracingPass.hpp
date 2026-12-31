@@ -56,6 +56,7 @@ class SuperVoxelGridDecompositionTracking;
 class OctahedralMappingPass;
 class OccupationVolumePass;
 class OccupancyGridPass;
+class MajorantGridPass;
 class CameraPoseLinePass;
 class NormalizeNormalsPass;
 
@@ -398,6 +399,11 @@ private:
     void setOccupancyGridConfig();
     bool useEmptySpaceSkipping = false;
     std::shared_ptr<OccupancyGridPass> occupancyGridPass;
+
+    // Local density bounds for the shadow rays and path steps of next event tracking (see MajorantGridPass).
+    void setMajorantGridConfig();
+    bool useShadowMajorantGrid = false; ///< Set in loadShader; the shader then has USE_SHADOW_MAJORANT_GRID.
+    std::shared_ptr<MajorantGridPass> majorantGridPass;
 
     // Clip Plane
     bool useClipPlane = false;

@@ -174,3 +174,127 @@ void OccupancyGridPass::_render() {
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
+
+
+
+MajorantGridPass::MajorantGridPass(sgl::vk::Renderer* renderer) : ComputePass(renderer) {
+    uniformBuffer = std::make_shared<sgl::vk::Buffer>(
+            device, sizeof(UniformData),
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            VMA_MEMORY_USAGE_GPU_ONLY);
+}
+
+void MajorantGridPass::onDensityFieldChanged() {
+    // Do not keep the old density texture alive through the configuration or the descriptor set.
+    config = {};
+    computeData = {};
+    majorantGridImage = {}; //< Will be recreated in getMajorantGridImage.
+    setDataDirty();
+    isDirty = true;
+}
+
+void MajorantGridPass::renderIfNecessary() {
+    if (isDirty) {
+        render();
+        isDirty = false;
+    }
+}
+
+const sgl::vk::ImageViewPtr& MajorantGridPass::getMajorantGridImage(const sgl::vk::TexturePtr& densityFieldTexture) {
+    if (!majorantGridImage) {
+        const auto& gridSettings = densityFieldTexture->getImage()->getImageSettings();
+        sgl::vk::ImageSettings imageSettings{};
+        imageSettings.width = sgl::uiceil(gridSettings.width, majorantGridBlockSize);
+        imageSettings.height = sgl::uiceil(gridSettings.height, majorantGridBlockSize);
+        imageSettings.depth = sgl::uiceil(gridSettings.depth, majorantGridBlockSize);
+        imageSettings.imageType = VK_IMAGE_TYPE_3D;
+        imageSettings.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+        imageSettings.format = VK_FORMAT_R32_SFLOAT;
+        majorantGridImage = std::make_shared<sgl::vk::ImageView>(std::make_shared<sgl::vk::Image>(
+                device, imageSettings));
+        setDataDirty();
+        isDirty = true;
+    }
+    return majorantGridImage;
+}
+
+void MajorantGridPass::setConfig(const MajorantGridConfig& _config) {
+    if (config.densityFieldTexture != _config.densityFieldTexture
+            || config.transferFunctionTexture != _config.transferFunctionTexture) {
+        setDataDirty();
+        isDirty = true;
+    }
+    // Compare with the shader variant that is loaded, not with the last configuration: the configuration is emptied
+    // when the density field changes (onDensityFieldChanged), the loaded shader is not.
+    if (bool(_config.transferFunctionTexture) != shaderUsesTransferFunction) {
+        setShaderDirty();
+        isDirty = true;
+    }
+    if (config.transferFunctionEntries != _config.transferFunctionEntries
+            || config.voxelValueMin != _config.voxelValueMin
+            || config.voxelValueMax != _config.voxelValueMax) {
+        isDirty = true;
+    }
+    config = _config;
+    uniformData.voxelValueMin = config.voxelValueMin;
+    uniformData.voxelValueMax = config.voxelValueMax;
+}
+
+void MajorantGridPass::loadShader() {
+    sgl::vk::ShaderManager->invalidateShaderCache();
+    std::map<std::string, std::string> preprocessorDefines;
+    shaderUsesTransferFunction = bool(config.transferFunctionTexture);
+    if (shaderUsesTransferFunction) {
+        preprocessorDefines.insert({ "USE_TRANSFER_FUNCTION", "" });
+    }
+    shaderStages = sgl::vk::ShaderManager->getShaderStages({ "ComputeMajorantGrid.Compute" }, preprocessorDefines);
+}
+
+void MajorantGridPass::createComputeData(sgl::vk::Renderer* renderer, sgl::vk::ComputePipelinePtr& computePipeline) {
+    computeData = std::make_shared<sgl::vk::ComputeData>(renderer, computePipeline);
+    computeData->setStaticTexture(config.densityFieldTexture, "gridImage");
+    if (config.transferFunctionTexture) {
+        computeData->setStaticTexture(config.transferFunctionTexture, "transferFunctionTexture");
+    }
+    computeData->setStaticBuffer(uniformBuffer, "Parameters");
+    computeData->setStaticImageView(getMajorantGridImage(config.densityFieldTexture), "majorantGridImage");
+}
+
+void MajorantGridPass::_render() {
+    // All entries are written by the compute shader, so no clear of the image is needed.
+    if (majorantGridImage->getImage()->getVkImageLayout() == VK_IMAGE_LAYOUT_UNDEFINED) {
+        renderer->insertImageMemoryBarrier(
+                majorantGridImage,
+                VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_NONE_KHR, VK_ACCESS_SHADER_WRITE_BIT);
+    } else {
+        // Rebuild of an existing table: shader reads of the old contents must have finished before it is overwritten.
+        renderer->insertImageMemoryBarrier(
+                majorantGridImage,
+                VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+    }
+    renderer->transitionImageLayout(
+            config.densityFieldTexture->getImage(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+    uniformBuffer->updateData(
+            sizeof(UniformData), &uniformData, renderer->getVkCommandBuffer());
+    renderer->insertBufferMemoryBarrier(
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_UNIFORM_READ_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            uniformBuffer);
+
+    const auto& tableSettings = majorantGridImage->getImage()->getImageSettings();
+    renderer->dispatch(
+            computeData,
+            sgl::uiceil(tableSettings.width, localGroupSize),
+            sgl::uiceil(tableSettings.height, localGroupSize),
+            sgl::uiceil(tableSettings.depth, localGroupSize));
+    renderer->insertImageMemoryBarrier(
+            majorantGridImage,
+            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+}

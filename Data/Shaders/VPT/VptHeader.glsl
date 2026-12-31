@@ -221,6 +221,12 @@ layout(binding = 30) uniform sampler3D gradientImage;
 layout(binding = 31, r8ui) uniform readonly uimage3D occupancyGridImage;
 #endif
 
+#ifdef USE_SHADOW_MAJORANT_GRID
+// Local density bounds for next event tracking (its shadow rays and, in the mode that is not spectral, its path
+// steps): one entry per block of SHADOW_MAJORANT_BLOCK_SIZE^3 voxels (written by ComputeMajorantGrid.glsl).
+layout(binding = 34, r32f) uniform readonly image3D majorantGridImage;
+#endif
+
 #if NUM_LIGHTS > 0
 // Light::lightType
 const uint LIGHT_TYPE_POINT = 0u;
