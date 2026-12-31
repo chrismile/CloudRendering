@@ -89,6 +89,7 @@ VolumetricPathTracingPass::VolumetricPathTracingPass(sgl::vk::Renderer* renderer
 
     equalAreaPass = std::make_shared<OctahedralMappingPass>(renderer);
     occupancyGridPass = std::make_shared<OccupancyGridPass>(renderer);
+    majorantGridPass = std::make_shared<MajorantGridPass>(renderer);
     normalizeNormalsPass = std::make_shared<NormalizeNormalsPass>(renderer);
 
     if (sgl::AppSettings::get()->getSettings().getValueOpt(
@@ -597,6 +598,9 @@ bool VolumetricPathTracingPass::getNeedsGradientField() {
 }
 
 void VolumetricPathTracingPass::setGridData() {
+    if (majorantGridPass) {
+        majorantGridPass->onDensityFieldChanged();
+    }
     nanoVdbBuffer = {};
     densityFieldTexture = {};
     emissionNanoVdbBuffer = {};
@@ -1771,6 +1775,21 @@ void VolumetricPathTracingPass::loadShader() {
         customPreprocessorDefines.insert({ "USE_OCCUPANCY_GRID", "" });
     }
 
+    /*
+     * Next event tracking steps with local density bounds: its shadow rays (see NeeTransmittance.glsl) and, in the
+     * mode that is not spectral, also its path steps (see NextEventTracking.glsl).
+     * Not used with a sparse grid (no dense texture), with isosurfaces (path and shadow rays test for a surface
+     * between two steps, so the step size is part of the result) and with the old empty space skipping.
+     */
+    useShadowMajorantGrid =
+            (vptMode == VptMode::NEXT_EVENT_TRACKING || vptMode == VptMode::NEXT_EVENT_TRACKING_SPECTRAL)
+            && !useSparseGrid && !useIsosurfaces && !useEmptySpaceSkipping && densityFieldTexture;
+    if (useShadowMajorantGrid) {
+        customPreprocessorDefines.insert({ "USE_SHADOW_MAJORANT_GRID", "" });
+        customPreprocessorDefines.insert({
+            "SHADOW_MAJORANT_BLOCK_SIZE", std::to_string(MajorantGridPass::getBlockSize()) });
+    }
+
     if (useClipPlane) {
         customPreprocessorDefines.insert({ "USE_CLIP_PLANE", "" });
     }
@@ -1892,6 +1911,10 @@ void VolumetricPathTracingPass::createComputeData(
         setOccupancyGridConfig();
         computeData->setStaticImageView(occupancyGridPass->getOccupancyGridImage(), "occupancyGridImage");
     }
+    if (useShadowMajorantGrid) {
+        computeData->setStaticImageView(
+                majorantGridPass->getMajorantGridImage(densityFieldTexture), "majorantGridImage");
+    }
 
     auto* tfWindow = cloudData->getTransferFunctionWindow();
     if (tfWindow && tfWindow->getShowWindow()) {
@@ -1920,6 +1943,30 @@ void VolumetricPathTracingPass::setOccupancyGridConfig() {
     config.minGradientVal = minGradientVal;
     config.maxGradientVal = maxGradientVal;
     occupancyGridPass->setConfig(config);
+}
+
+void VolumetricPathTracingPass::setMajorantGridConfig() {
+    MajorantGridConfig config{};
+    config.densityFieldTexture = densityFieldTexture;
+    auto* tfWindow = cloudData->getTransferFunctionWindow();
+    // The table must fit the tracing shader that reads it. So this uses the state the shader was compiled with
+    // (useTransferFunctionCached, set in loadShader) and not the current state of the window: the two differ between a
+    // switch of the transfer function and the next reload of the shader.
+    if (tfWindow && useTransferFunctionCached) {
+        config.transferFunctionTexture = tfWindow->getTransferFunctionMapTextureVulkan();
+        // The texture is updated in place, so a change of its content can only be seen in the entries themselves.
+        std::vector<sgl::Color16> entries = tfWindow->getTransferFunctionMap_sRGB(0);
+        config.transferFunctionEntries.reserve(entries.size() * 4);
+        for (const sgl::Color16& entry : entries) {
+            config.transferFunctionEntries.push_back(entry.getR());
+            config.transferFunctionEntries.push_back(entry.getG());
+            config.transferFunctionEntries.push_back(entry.getB());
+            config.transferFunctionEntries.push_back(entry.getA());
+        }
+    }
+    config.voxelValueMin = uniformData.voxelValueMin;
+    config.voxelValueMax = uniformData.voxelValueMax;
+    majorantGridPass->setConfig(config);
 }
 
 std::string VolumetricPathTracingPass::getCurrentEventName() {
@@ -2164,6 +2211,7 @@ void VolumetricPathTracingPass::_render() {
         }
         frameInfoBuffer->updateData(
                 sizeof(FrameInfo), &frameInfo, renderer->getVkCommandBuffer());
+        const bool isFirstFrameOfImage = frameInfo.frameCount == 0;
         frameInfo.frameCount++;
         globalFrameNumber++;
 
@@ -2258,6 +2306,16 @@ void VolumetricPathTracingPass::_render() {
             // Update occupancy grid if necessary.
             setOccupancyGridConfig();
             occupancyGridPass->renderIfNecessary();
+        }
+        if (useShadowMajorantGrid) {
+            // The table of local density bounds is rebuilt if the volume, the value range or the transfer function
+            // changed, and also at the first frame of every new image. So every image pays for its own table within
+            // its render time, and no derived data is carried over from an earlier image.
+            setMajorantGridConfig();
+            if (isFirstFrameOfImage) {
+                majorantGridPass->setRebuildNeeded();
+            }
+            majorantGridPass->renderIfNecessary();
         }
 
         auto& imageSettings = resultImageView->getImage()->getImageSettings();
