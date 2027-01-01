@@ -402,7 +402,32 @@ private:
 
     // Local density bounds for the shadow rays and path steps of next event tracking (see MajorantGridPass).
     void setMajorantGridConfig();
+    /**
+     * Whether next event tracking shall use the table of local density bounds for the current mode, volume and
+     * extinction. In a very thin volume it shall not: one step with the bound of the whole volume is then as long as
+     * a block of the table or longer, so the walk from block to block needs more loop passes than it saves steps.
+     * Without the table the shader is compiled with the loops that use the bound of the whole volume.
+     * Thin means: extinction x shortest edge of a block (in the units of the box, like the extinction) is below the
+     * limit of the mode. Nothing else enters the test, in particular not the transfer function: a volume that is
+     * transparent because of its transfer function is where the table saves most.
+     */
+    [[nodiscard]] bool getShallUseShadowMajorantGrid() const;
     bool useShadowMajorantGrid = false; ///< Set in loadShader; the shader then has USE_SHADOW_MAJORANT_GRID.
+    /*
+     * The limits were measured against the loops without the table (same error in how much less time) on two CT
+     * scans with a transfer function and on two clouds, with the extinction scaled down.
+     * - Next event tracking (table for path steps and shadow rays): 0.55. From this value on the slower of the two
+     *   scans is as fast with the table as without it; the other scan gains from about 0.45 on and loses that small
+     *   gain just below the limit. A cloud in sunlight breaks even only at about 1.2: between 0.55 and 1.2 it was
+     *   measured 5 to 12% slower with the table.
+     * - Its spectral mode (table for the shadow rays only, so there is less to gain): 1.5, set by the cloud in
+     *   sunlight, which was up to 20% slower with the table below that. The scans break even at about 0.5 and 0.8,
+     *   so between these values and 1.5 they lose a gain of up to 1.6.
+     * Not covered: a dense cloud lit by the sky alone is slower with the table up to about 1 also in the mode that is
+     * not spectral (measured: 0.7 times the speed at 0.55).
+     */
+    static constexpr float thinVolumeLimit = 0.55f;
+    static constexpr float thinVolumeLimitSpectral = 1.5f;
     std::shared_ptr<MajorantGridPass> majorantGridPass;
 
     // Clip Plane
