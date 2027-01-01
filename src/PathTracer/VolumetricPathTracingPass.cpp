@@ -1775,19 +1775,17 @@ void VolumetricPathTracingPass::loadShader() {
         customPreprocessorDefines.insert({ "USE_OCCUPANCY_GRID", "" });
     }
 
-    /*
-     * Next event tracking steps with local density bounds: its shadow rays (see NeeTransmittance.glsl) and, in the
-     * mode that is not spectral, also its path steps (see NextEventTracking.glsl).
-     * Not used with a sparse grid (no dense texture), with isosurfaces (path and shadow rays test for a surface
-     * between two steps, so the step size is part of the result) and with the old empty space skipping.
-     */
-    useShadowMajorantGrid =
-            (vptMode == VptMode::NEXT_EVENT_TRACKING || vptMode == VptMode::NEXT_EVENT_TRACKING_SPECTRAL)
-            && !useSparseGrid && !useIsosurfaces && !useEmptySpaceSkipping && densityFieldTexture;
+    // Whether next event tracking steps with local density bounds: see getShallUseShadowMajorantGrid.
+    const bool usedShadowMajorantGrid = useShadowMajorantGrid;
+    useShadowMajorantGrid = getShallUseShadowMajorantGrid();
     if (useShadowMajorantGrid) {
         customPreprocessorDefines.insert({ "USE_SHADOW_MAJORANT_GRID", "" });
         customPreprocessorDefines.insert({
             "SHADOW_MAJORANT_BLOCK_SIZE", std::to_string(MajorantGridPass::getBlockSize()) });
+        if (!usedShadowMajorantGrid) {
+            // The table was not kept up to date while the shader did not use it. Build it before it is read again.
+            majorantGridPass->setRebuildNeeded();
+        }
     }
 
     if (useClipPlane) {
@@ -1945,6 +1943,31 @@ void VolumetricPathTracingPass::setOccupancyGridConfig() {
     occupancyGridPass->setConfig(config);
 }
 
+bool VolumetricPathTracingPass::getShallUseShadowMajorantGrid() const {
+    /*
+     * Next event tracking steps with local density bounds: its shadow rays (see NeeTransmittance.glsl) and, in the
+     * mode that is not spectral, also its path steps (see NextEventTracking.glsl).
+     * Not used with a sparse grid (no dense texture), with isosurfaces (path and shadow rays test for a surface
+     * between two steps, so the step size is part of the result) and with the old empty space skipping.
+     */
+    if ((vptMode != VptMode::NEXT_EVENT_TRACKING && vptMode != VptMode::NEXT_EVENT_TRACKING_SPECTRAL)
+            || useSparseGrid || useIsosurfaces || useEmptySpaceSkipping || !densityFieldTexture || !cloudData) {
+        return false;
+    }
+
+    // Not used in a very thin volume either, see the declaration. The loops multiply the density with the first
+    // component of the extinction, and the box is mapped onto the whole density texture.
+    const auto& gridSettings = densityFieldTexture->getImage()->getImageSettings();
+    const glm::vec3 boxSize =
+            cloudData->getWorldSpaceBoxMax(useSparseGrid) - cloudData->getWorldSpaceBoxMin(useSparseGrid);
+    const glm::vec3 blockEdges = float(MajorantGridPass::getBlockSize()) * boxSize / glm::vec3(
+            float(gridSettings.width), float(gridSettings.height), float(gridSettings.depth));
+    const float shortestBlockEdge = std::min(blockEdges.x, std::min(blockEdges.y, blockEdges.z));
+    const float extinction = (cloudExtinctionBase * cloudExtinctionScale).x;
+    const float limit = vptMode == VptMode::NEXT_EVENT_TRACKING ? thinVolumeLimit : thinVolumeLimitSpectral;
+    return extinction * shortestBlockEdge >= limit;
+}
+
 void VolumetricPathTracingPass::setMajorantGridConfig() {
     MajorantGridConfig config{};
     config.densityFieldTexture = densityFieldTexture;
@@ -1987,6 +2010,15 @@ void VolumetricPathTracingPass::checkRecreateDenoiser() {
 }
 
 void VolumetricPathTracingPass::_render() {
+    // Whether next event tracking uses the table of local density bounds is a define of the shader, and it depends
+    // on things that change without a reload of the shader: the extinction (setExtinctionScale, setExtinctionBase and
+    // their sliders) and the size of a block (a new volume). So the choice is checked before every frame, and the
+    // shader is reloaded only when the choice changes, not at every change of the extinction.
+    if (getShallUseShadowMajorantGrid() != useShadowMajorantGrid) {
+        setShaderDirty();
+        buildIfNecessary();
+    }
+
     bool useDenoiserThisFrame = featureMapSet.find(FeatureMapTypeVpt::TRANSMITTANCE_VOLUME) == featureMapSet.end();
     if (useDenoiserThisFrame) {
         checkRecreateDenoiser();
